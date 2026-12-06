@@ -2,19 +2,22 @@
 
 `lutron2mqtt run` serves the bridge. `lutron2mqtt pair` pairs with the hub once.
 `lutron2mqtt health --live` and `--ready` read the heartbeat file and exit 0 on a pass.
-`run` is a stub until the MQTT layer exists.
 """
 
 import argparse
 import asyncio
+import signal
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from importlib import metadata
 from pathlib import Path
 
-from lutron2mqtt import config, health, logs
-
-EXIT_NOT_BUILT = 70
+from lutron2mqtt import config, health, leap, logs
+from lutron2mqtt.hub import HubAdapter
+from lutron2mqtt.metrics import MetricsServer, Registry
+from lutron2mqtt.mqtt import Bridge
+from lutron2mqtt.runtime import BridgeLike, Runtime
+from lutron2mqtt.topics import Topics
 
 
 def version() -> str:
@@ -52,7 +55,40 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def run(path: Path) -> int:
+async def serve(cfg: config.Config, hub: HubAdapter) -> None:
+    """Run the bridge for `cfg` with `hub` until SIGTERM or SIGINT."""
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for name in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(name, stop.set)
+    topics = Topics(
+        cfg.base_topic, cfg.homeassistant.discovery_topic, cfg.homeassistant.status_topic
+    )
+
+    def make_bridge(
+        on_homeassistant: Callable[[], None], on_connection: Callable[[bool], None]
+    ) -> BridgeLike:
+        return Bridge(
+            cfg.mqtt,
+            topics,
+            homeassistant=cfg.homeassistant.enabled,
+            on_homeassistant_online=on_homeassistant,
+            on_connection=on_connection,
+        )
+
+    registry = Registry(version())
+    server = MetricsServer(registry, cfg.metrics.port) if cfg.metrics.enabled else None
+    if server is not None:
+        server.start()
+    try:
+        runtime = Runtime(cfg, hub, make_bridge, registry, version(), health.default_path())
+        await runtime.run(stop)
+    finally:
+        if server is not None:
+            server.stop()
+
+
+def run(path: Path, hub: HubAdapter | None = None) -> int:
     """Load the settings, then serve until SIGTERM."""
     try:
         cfg = config.load(path)
@@ -60,14 +96,12 @@ def run(path: Path) -> int:
         print(f"lutron2mqtt: {err}", file=sys.stderr)
         return 2
     logs.setup(cfg.log_level)
-    print("lutron2mqtt: run is not built yet", file=sys.stderr)
-    return EXIT_NOT_BUILT
+    asyncio.run(serve(cfg, hub or leap.LeapHubAdapter(cfg.lutron)))
+    return 0
 
 
 def pair(host: str, out: Path) -> int:
     """Pair with the hub at `host` and write the pairing files to `out`."""
-    # Import here so that the health check does not load the LEAP library.
-    from lutron2mqtt import leap
 
     def ready() -> None:
         print("Press the small button on the back of the hub now.", flush=True)
