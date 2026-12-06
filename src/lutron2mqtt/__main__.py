@@ -2,7 +2,6 @@
 
 `lutron2mqtt run` serves the bridge. `lutron2mqtt pair` pairs with the hub once.
 `lutron2mqtt health --live` and `--ready` read the heartbeat file and exit 0 on a pass.
-`pair` is a stub until the pairing code exists.
 """
 
 import argparse
@@ -13,15 +12,12 @@ from collections.abc import Callable, Sequence
 from importlib import metadata
 from pathlib import Path
 
-from lutron2mqtt import config, health, logs
+from lutron2mqtt import config, health, leap, logs
 from lutron2mqtt.hub import HubAdapter
-from lutron2mqtt.leap import LeapHubAdapter
 from lutron2mqtt.metrics import MetricsServer, Registry
 from lutron2mqtt.mqtt import Bridge
 from lutron2mqtt.runtime import BridgeLike, Runtime
 from lutron2mqtt.topics import Topics
-
-EXIT_NOT_BUILT = 70
 
 
 def version() -> str:
@@ -100,14 +96,26 @@ def run(path: Path, hub: HubAdapter | None = None) -> int:
         print(f"lutron2mqtt: {err}", file=sys.stderr)
         return 2
     logs.setup(cfg.log_level)
-    asyncio.run(serve(cfg, hub or LeapHubAdapter(cfg.lutron)))
+    asyncio.run(serve(cfg, hub or leap.LeapHubAdapter(cfg.lutron)))
     return 0
 
 
 def pair(host: str, out: Path) -> int:
     """Pair with the hub at `host` and write the pairing files to `out`."""
-    print(f"lutron2mqtt: pair is not built yet (host {host}, out {out})", file=sys.stderr)
-    return EXIT_NOT_BUILT
+
+    def ready() -> None:
+        print("Press the small button on the back of the hub now.", flush=True)
+
+    try:
+        result = asyncio.run(leap.pair(host, out, ready))
+    except Exception as err:
+        print(f"lutron2mqtt: pairing failed: {type(err).__name__}", file=sys.stderr)
+        return 1
+    for name in (leap.CA_FILE, leap.CERT_FILE, leap.KEY_FILE, leap.FINGERPRINT_FILE):
+        print(f"Wrote {out / name}")
+    print(f"Hub fingerprint: {result.fingerprint}")
+    print(f"LEAP version: {result.leap_version or 'unknown'}")
+    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:

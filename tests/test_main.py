@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from lutron2mqtt import __main__ as cli
-from lutron2mqtt import health
+from lutron2mqtt import health, leap
 
 
 def test_run_reports_a_config_error(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -19,8 +19,18 @@ def test_run_rejects_a_bad_config(tmp_path: Path) -> None:
     assert cli.main(["run", "--config", str(path)]) == 2
 
 
-def test_pair_is_a_stub(tmp_path: Path) -> None:
-    assert cli.main(["pair", "--host", "192.0.2.10", "--out", str(tmp_path)]) == cli.EXIT_NOT_BUILT
+def test_pair_reports_a_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    async def refuse(host: str, ready: object) -> dict[str, str]:
+        raise ConnectionRefusedError("192.0.2.10 refused")
+
+    monkeypatch.setattr(leap, "async_pair", refuse)
+    assert cli.main(["pair", "--host", "192.0.2.10", "--out", str(tmp_path)]) == 1
+    err = capsys.readouterr().err
+    assert "pairing failed: ConnectionRefusedError" in err
+    assert "192.0.2.10" not in err
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_pair_needs_host_and_out() -> None:
