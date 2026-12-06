@@ -10,12 +10,61 @@ The bridge is under construction. The `pair` command is a stub.
 - An MQTT 5 broker.
 - A computer on the same LAN as the hub, to pair once. Pairing needs TCP 8083 and TCP 8081 to the hub. The bridge needs TCP 8081 only.
 
-## Quick start
+## Pairing
 
-Pair the bridge once, then run it with a config file:
+Pairing creates the client certificate that the bridge uses to talk to the hub. You do it once.
+
+Give the hub a fixed address first, with a DHCP reservation on your router. The bridge connects to this address, and the fingerprint that pairing records belongs to this hub.
+
+The computer that pairs needs TCP 8083 and TCP 8081 to the hub. `pair` asks you to press the small button on the back of the hub.
+
+### From the published image
+
+The image is not published until the first release. Until then, pair from a checkout (see the next section).
+
+With Docker:
 
 ```bash
-lutron2mqtt pair --host 192.0.2.10 --out ./pairing
+docker run --rm -it -v "$PWD/pairing:/pairing" ghcr.io/windsorcli/lutron2mqtt pair --host 192.0.2.10 --out /pairing
+```
+
+The image runs as a non-root user. If the command fails with a permission error on `/pairing`, add `--user "$(id -u):$(id -g)"` before the image name.
+
+In a cluster, run the image as a one-off pod that writes to a volume. The image has no shell and no `tar`, so `kubectl cp` does not work; use a volume that you can read afterward. This example uses an existing PersistentVolumeClaim named `lutron-pairing`:
+
+```bash
+kubectl run lutron2mqtt-pair --rm -it --restart=Never \
+  --image=ghcr.io/windsorcli/lutron2mqtt \
+  --overrides='{"spec":{"securityContext":{"fsGroup":65532},"containers":[{"name":"lutron2mqtt-pair","image":"ghcr.io/windsorcli/lutron2mqtt","stdin":true,"tty":true,"args":["pair","--host","192.0.2.10","--out","/pairing"],"volumeMounts":[{"name":"pairing","mountPath":"/pairing"}]}],"volumes":[{"name":"pairing","persistentVolumeClaim":{"claimName":"lutron-pairing"}}]}}'
+```
+
+The pod must be able to reach the hub address. Copy the four files from the volume into a Kubernetes Secret, then delete the claim.
+
+### From a checkout
+
+```bash
+uv sync --frozen
+uv run lutron2mqtt pair --host 192.0.2.10 --out ./pairing
+```
+
+### Output files
+
+`pair` writes four files to the `--out` directory:
+
+| File | Content |
+| --- | --- |
+| `ca.crt` | The certificate authority that signed the client certificate. |
+| `client.crt` | The client certificate. |
+| `client.key` | The client private key. The file has mode 0600. |
+| `hub.sha256` | The fingerprint of the hub certificate. Use it as `lutron.hub_fingerprint`. |
+
+`client.key` gives full control of all Lutron devices. Put the files in your secret store, such as a Kubernetes Secret or a Docker secret, and mount them in the bridge. Never commit them to git. Delete the local copies after you store them.
+
+## Quick start
+
+After you pair, run the bridge with a config file:
+
+```bash
 lutron2mqtt run --config /run/config/lutron2mqtt.yaml
 ```
 

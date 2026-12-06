@@ -115,6 +115,8 @@ def pair(host: str, out: Path) -> int:
         print(f"Wrote {out / name}")
     print(f"Hub fingerprint: {result.fingerprint}")
     print(f"LEAP version: {result.leap_version or 'unknown'}")
+    print("Store these files in your secret store. Do not commit them to git.")
+    print("Mount them in the bridge and set the `lutron.*` paths in the config file.")
     return 0
 
 
