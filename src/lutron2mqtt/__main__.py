@@ -2,10 +2,11 @@
 
 `lutron2mqtt run` serves the bridge. `lutron2mqtt pair` pairs with the hub once.
 `lutron2mqtt health --live` and `--ready` read the heartbeat file and exit 0 on a pass.
-`run` and `pair` are stubs until the LEAP client and the MQTT layer exist.
+`run` is a stub until the MQTT layer exists.
 """
 
 import argparse
+import asyncio
 import sys
 from collections.abc import Sequence
 from importlib import metadata
@@ -65,8 +66,22 @@ def run(path: Path) -> int:
 
 def pair(host: str, out: Path) -> int:
     """Pair with the hub at `host` and write the pairing files to `out`."""
-    print(f"lutron2mqtt: pair is not built yet (host {host}, out {out})", file=sys.stderr)
-    return EXIT_NOT_BUILT
+    # Import here so that the health check does not load the LEAP library.
+    from lutron2mqtt import leap
+
+    def ready() -> None:
+        print("Press the small button on the back of the hub now.", flush=True)
+
+    try:
+        result = asyncio.run(leap.pair(host, out, ready))
+    except Exception as err:
+        print(f"lutron2mqtt: pairing failed: {type(err).__name__}", file=sys.stderr)
+        return 1
+    for name in (leap.CA_FILE, leap.CERT_FILE, leap.KEY_FILE, leap.FINGERPRINT_FILE):
+        print(f"Wrote {out / name}")
+    print(f"Hub fingerprint: {result.fingerprint}")
+    print(f"LEAP version: {result.leap_version or 'unknown'}")
+    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
