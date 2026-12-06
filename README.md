@@ -2,7 +2,7 @@
 
 lutron2mqtt connects Lutron Caséta devices to an MQTT broker through the Caséta hub on your LAN. It talks LEAP on TCP 8081 and publishes switches, dimmers, and Pico remotes as MQTT devices, with optional Home Assistant discovery.
 
-The bridge is under construction. The `pair` command is a stub, and the image is not published yet.
+The bridge is under construction. The `pair` command is a stub.
 
 ## Requirements
 
@@ -18,6 +18,31 @@ Pair the bridge once, then run it with a config file:
 lutron2mqtt pair --host 192.0.2.10 --out ./pairing
 lutron2mqtt run --config /run/config/lutron2mqtt.yaml
 ```
+
+## Verify the image
+
+Each release publishes `ghcr.io/windsorcli/lutron2mqtt:<version>` for `linux/amd64` and `linux/arm64`. The release workflow signs the image with cosign (keyless) and attaches an SBOM and a build provenance attestation. Replace `v0.1.0` with the version that you run.
+
+Check the signature and the SBOM attestation with [cosign](https://github.com/sigstore/cosign):
+
+```bash
+IMAGE=ghcr.io/windsorcli/lutron2mqtt:v0.1.0
+IDENTITY='^https://github.com/windsorcli/lutron2mqtt/\.github/workflows/release\.yaml@refs/tags/v'
+ISSUER=https://token.actions.githubusercontent.com
+
+cosign verify "$IMAGE" \
+  --certificate-identity-regexp "$IDENTITY" --certificate-oidc-issuer "$ISSUER"
+cosign verify-attestation "$IMAGE" --type spdxjson \
+  --certificate-identity-regexp "$IDENTITY" --certificate-oidc-issuer "$ISSUER"
+```
+
+Check the build provenance with the [GitHub CLI](https://cli.github.com/):
+
+```bash
+gh attestation verify oci://ghcr.io/windsorcli/lutron2mqtt:v0.1.0 --repo windsorcli/lutron2mqtt
+```
+
+Each command exits non-zero when a check fails. To pin a deployment, use the image digest instead of the tag.
 
 ## Configuration
 
