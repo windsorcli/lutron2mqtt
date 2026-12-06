@@ -1,6 +1,7 @@
 import asyncio
 import functools
 import logging
+import socket
 import stat
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
@@ -284,8 +285,30 @@ async def test_pair_writes_the_files_and_the_fingerprint(
     assert (out / "client.key").read_text() == pki.key_file.read_text()
     assert stat.S_IMODE((out / "client.key").stat().st_mode) == 0o600
     assert stat.S_IMODE((out / "client.crt").stat().st_mode) == 0o644
+    assert sorted(p.name for p in out.iterdir()) == sorted(
+        ["ca.crt", "client.crt", "client.key", "hub.sha256"]
+    )
     await until(lambda: len(server.connections) == 1)
     assert server.connections[0].received == 0
+
+
+async def test_a_failed_pair_keeps_the_old_files(
+    pki: Pki, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(leap, "async_pair", fake_async_pair(pki))
+    out = tmp_path / "out"
+    out.mkdir()
+    names = ["ca.crt", "client.crt", "client.key", "hub.sha256"]
+    for name in names:
+        (out / name).write_text(f"old {name}")
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    with pytest.raises(OSError):
+        await leap.pair("127.0.0.1", out, lambda: None, port=port)
+    assert sorted(p.name for p in out.iterdir()) == names
+    for name in names:
+        assert (out / name).read_text() == f"old {name}"
 
 
 async def test_the_pair_command_prints_no_key(

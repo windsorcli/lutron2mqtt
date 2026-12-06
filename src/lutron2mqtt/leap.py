@@ -20,8 +20,6 @@ from pathlib import Path
 from typing import Any, Final, cast
 
 from pylutron_caseta import (
-    _LEAP_DEVICE_TYPES,
-    _PICOS,
     BUTTON_STATUS_LONG_HOLD,
     BUTTON_STATUS_MULTITAP,
     BUTTON_STATUS_PRESSED,
@@ -67,11 +65,73 @@ FINGERPRINT_FILE: Final = "hub.sha256"
 _LOG = logging.getLogger(__name__)
 _LIBRARY: Final = "pylutron_caseta"
 
-_DIMMER_TYPES: Final = frozenset(_LEAP_DEVICE_TYPES["light"])
-_SWITCH_TYPES: Final = frozenset(_LEAP_DEVICE_TYPES["switch"])
-_FAN_TYPES: Final = frozenset(_LEAP_DEVICE_TYPES["fan"])
-_SHADE_TYPES: Final = frozenset(_LEAP_DEVICE_TYPES["cover"])
-_PICO_TYPES: Final = frozenset(_PICOS)
+# The LEAP device types per kind; the library keeps these tables private.
+_DIMMER_TYPES: Final = frozenset(
+    {
+        "ColorTune",
+        "Dimmed",
+        "DivaSmartDimmer",
+        "InLineDimmer",
+        "PlugInDimmer",
+        "PowPak0-10V",
+        "SpectrumTune",
+        "SunnataDimmer",
+        "TempInWallPaddleDimmer",
+        "WallDimmer",
+        "WallDimmerWithPreset",
+        "WhiteTune",
+    }
+)
+_SWITCH_TYPES: Final = frozenset(
+    {
+        "CCO",
+        "DivaSmartSwitch",
+        "InLineSwitch",
+        "KeypadLED",
+        "OutdoorPlugInSwitch",
+        "PlugInSwitch",
+        "PowPakSwitch",
+        "SunnataSwitch",
+        "Switched",
+        "TempInWallPaddleSwitch",
+        "WallSwitch",
+    }
+)
+_FAN_TYPES: Final = frozenset({"CasetaFanSpeedController", "FanSpeed", "MaestroFanSpeedController"})
+_SHADE_TYPES: Final = frozenset(
+    {
+        "OpenCloseStop",
+        "PalladiomWireFreeShade",
+        "QsWirelessHorizontalSheerBlind",
+        "QsWirelessShade",
+        "QsWirelessWoodBlind",
+        "RightDrawDrape",
+        "SerenaEssentialsRollerShade",
+        "SerenaHoneycombShade",
+        "SerenaRollerShade",
+        "SerenaTiltOnlyWoodBlind",
+        "Shade",
+        "Tilt",
+        "TriathlonEssentialsRollerShade",
+        "TriathlonHoneycombShade",
+        "TriathlonRollerShade",
+        "TriathlonTiltOnlyWoodBlind",
+    }
+)
+_PICO_TYPES: Final = frozenset(
+    {
+        "PaddleSwitchPico",
+        "Pico1Button",
+        "Pico2Button",
+        "Pico2ButtonRaiseLower",
+        "Pico3Button",
+        "Pico3ButtonRaiseLower",
+        "Pico4Button",
+        "Pico4Button2Group",
+        "Pico4ButtonScene",
+        "Pico4ButtonZone",
+    }
+)
 _OCCUPANCY_TYPES: Final = frozenset(RA3_OCCUPANCY_SENSOR_DEVICE_TYPES)
 _POWER_TYPES: Final = (DeviceType.SWITCH, DeviceType.DIMMER)
 _BUTTON_EVENTS: Final = {
@@ -380,18 +440,32 @@ async def pair(
     """Pair with the hub at `host` and write the pairing files and the fingerprint to `out`.
 
     `ready` runs when the hub waits for a press of its button. The key file gets mode
-    0600. The fingerprint connection sends no LEAP message.
+    0600. The fingerprint connection sends no LEAP message. The files in `out` change
+    only after the fingerprint connection succeeds.
     """
     quiet_library_logs()
     data = await async_pair(host, ready)
     out.mkdir(parents=True, exist_ok=True)
-    _write(out / CA_FILE, data["ca"], 0o644)
-    _write(out / CERT_FILE, data["cert"], 0o644)
-    _write(out / KEY_FILE, data["key"], 0o600)
-    context = await asyncio.to_thread(_tls_context, out / CA_FILE, out / CERT_FILE, out / KEY_FILE)
-    _, writer, fingerprint = await _connect(host, port, context)
-    writer.close()
-    _write(out / FINGERPRINT_FILE, fingerprint + "\n", 0o644)
+    files = {
+        CA_FILE: (data["ca"], 0o644),
+        CERT_FILE: (data["cert"], 0o644),
+        KEY_FILE: (data["key"], 0o600),
+    }
+    staged = {name: out / f".{name}.new" for name in (*files, FINGERPRINT_FILE)}
+    try:
+        for name, (text, mode) in files.items():
+            _write(staged[name], text, mode)
+        context = await asyncio.to_thread(
+            _tls_context, staged[CA_FILE], staged[CERT_FILE], staged[KEY_FILE]
+        )
+        _, writer, fingerprint = await _connect(host, port, context)
+        writer.close()
+        _write(staged[FINGERPRINT_FILE], fingerprint + "\n", 0o644)
+        for name, path in staged.items():
+            path.replace(out / name)
+    finally:
+        for path in staged.values():
+            path.unlink(missing_ok=True)
     version = data.get("version")
     return PairResult(fingerprint, None if version is None else str(version))
 
