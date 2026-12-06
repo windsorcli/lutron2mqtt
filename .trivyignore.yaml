@@ -1,0 +1,5 @@
+secrets:
+  - id: private-key
+    paths:
+      - "/app/deps/pylutron_caseta/assets.py"
+    statement: The library ships a public Lutron LAP client key. It is not a user secret.
