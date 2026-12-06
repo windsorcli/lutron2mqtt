@@ -49,3 +49,4 @@ def setup(level: str, stream: TextIO | None = None) -> None:
         root.removeHandler(old)
     root.addHandler(handler)
     root.setLevel(LEVELS[level])
+    logging.getLogger("pylutron_caseta").setLevel(max(LEVELS[level], logging.INFO))

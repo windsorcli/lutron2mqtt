@@ -2,7 +2,7 @@
 
 lutron2mqtt connects Lutron Caséta devices to an MQTT broker through the Caséta hub on your LAN. It talks LEAP on TCP 8081 and publishes switches, dimmers, and Pico remotes as MQTT devices, with optional Home Assistant discovery.
 
-The bridge is under construction. The `run` and `pair` commands are stubs, and the image is not published yet.
+The bridge is under construction. The `pair` command is a stub, and the image is not published yet.
 
 ## Requirements
 
@@ -45,9 +45,48 @@ log_level: info
 | `lutron.port` | `8081` |
 | `lutron.host`, `lutron.ca_file`, `lutron.cert_file`, `lutron.key_file`, `lutron.hub_fingerprint` | Required |
 
+## Topics
+
+`<base>` is `base_topic`. `<id>` is the LEAP device ID. `<n>` is a Pico button number.
+
+| Topic | Retained | Content |
+| --- | --- | --- |
+| `<base>/bridge/state` | yes | `online` or `offline`. The broker sets `offline` when the bridge is lost. |
+| `<base>/bridge/info` | yes | The bridge version, the LEAP version, and the hub connection state, as JSON. |
+| `<base>/bridge/devices` | yes | A JSON list of all devices, with the ID, type, name, and area of each. |
+| `<base>/hub/availability` | yes | `online` while the bridge has a LEAP session. Else `offline`. |
+| `<base>/<id>/power/state` | yes | `ON` or `OFF`, for a switch or a dimmer. |
+| `<base>/<id>/power/set` | no | Send `ON` or `OFF`. |
+| `<base>/<id>/brightness/state` | yes | The level, 0 to 100, for a dimmer. |
+| `<base>/<id>/brightness/set` | no | Send a level from 0 to 100. Level 0 turns the dimmer off. |
+| `<base>/<id>/button_<n>/action` | no | One Pico button event, as `{"event_type": "<type>"}`. |
+
+The event type is `press`, `release`, `multi_tap`, or `long_hold`. A Pico event that happens while the hub session or the broker session is down is lost.
+
+The bridge ignores a `set` message that is retained, has an unknown device or key, or has an invalid payload. It limits each device to 5 commands each second, with a burst of 10.
+
 ## Home Assistant
 
-Set `homeassistant.enabled: true` to publish discovery messages.
+Set `homeassistant.enabled: true` to publish discovery messages. The bridge makes one device for each Lutron device, with these entities:
+
+- A switch is a `switch` entity.
+- A dimmer is a `light` entity with brightness from 0 to 100.
+- Each Pico button is an `event` entity.
+
+The bridge publishes the messages again when Home Assistant sends `online` to `homeassistant/status`. Fans, shades, and occupancy sensors are listed in `<base>/bridge/devices` and have no entity.
+
+## Metrics
+
+Set `metrics.enabled: true` to serve Prometheus metrics on `GET /metrics` at `metrics.port` (default 9464).
+
+| Metric | Labels |
+| --- | --- |
+| `lutron2mqtt_build_info` | `version` |
+| `lutron2mqtt_mqtt_connected` | None |
+| `lutron2mqtt_hub_connected` | None |
+| `lutron2mqtt_hub_reconnects_total` | None |
+| `lutron2mqtt_commands_total` | `device_id`, `result` (`accepted`, `rejected`, `rate_limited`) |
+| `lutron2mqtt_button_events_total` | `device_id` |
 
 ## Security
 
