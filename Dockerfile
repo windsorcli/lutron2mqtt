@@ -9,7 +9,8 @@ RUN uv export --frozen --no-dev --no-emit-project -o requirements.txt \
 COPY src/ /app/
 
 FROM gcr.io/distroless/python3-debian13:nonroot@sha256:a776eb5b6be753e3b29c1c45ddb7c4f1c1f813c35089f9598686d2b3b2e984ec
-ENV PYTHONPATH=/app/deps:/app PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ARG VERSION=0.0.0
+ENV LUTRON2MQTT_VERSION=$VERSION PYTHONPATH=/app/deps:/app PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY --from=builder /app /app
 USER nonroot
 ENTRYPOINT ["python3", "-m", "lutron2mqtt"]
