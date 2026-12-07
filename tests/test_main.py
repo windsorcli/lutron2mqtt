@@ -52,3 +52,8 @@ def test_health_follows_the_heartbeat(tmp_path: Path, monkeypatch: pytest.Monkey
     assert cli.main(["health", "--ready"]) == 1
     health.write(path, mqtt_connected=True)
     assert cli.main(["health", "--ready"]) == 0
+
+
+def test_version_prefers_the_stamped_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LUTRON2MQTT_VERSION", "1.2.3")
+    assert cli.version() == "1.2.3"

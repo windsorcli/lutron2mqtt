@@ -6,6 +6,7 @@
 
 import argparse
 import asyncio
+import os
 import signal
 import sys
 from collections.abc import Callable, Sequence
@@ -21,7 +22,10 @@ from lutron2mqtt.topics import Topics
 
 
 def version() -> str:
-    """Return the installed version of the bridge."""
+    """Return the version from `LUTRON2MQTT_VERSION`, else the package metadata, else 0.0.0."""
+    stamped = os.environ.get("LUTRON2MQTT_VERSION")
+    if stamped:
+        return stamped
     try:
         return metadata.version("lutron2mqtt")
     except metadata.PackageNotFoundError:
