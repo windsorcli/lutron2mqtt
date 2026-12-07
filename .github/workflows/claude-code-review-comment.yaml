@@ -1,0 +1,188 @@
+name: Claude Code Review (comment)
+on:
+  issue_comment:
+    types: [created]
+permissions:
+  contents: read
+
+# A member starts a review with a `/review` comment on a PR. The event carries
+# no PR head, so resolve reads it from the API with a read-only token.
+# No job checks out or runs PR code: the review job reads the PR diff from
+# the API. The publish job is the only writer, via main's publish script.
+jobs:
+  resolve:
+    name: Resolve Comment
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: >-
+      github.event.issue.pull_request &&
+      github.event.comment.body == '/review' &&
+      contains(fromJSON('["OWNER","MEMBER"]'), github.event.comment.author_association)
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      pr_number: ${{ steps.resolve.outputs.pr_number }}
+      head_sha: ${{ steps.resolve.outputs.head_sha }}
+    steps:
+      - name: Resolve PR head
+        id: resolve
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          pr=$(gh api "repos/$GH_REPO/pulls/$PR_NUMBER")
+          refusal=$(jq -r --arg repo "$GH_REPO" '
+            if .state != "open" then "the PR is not open"
+            elif .draft then "the PR is a draft"
+            elif .user.type == "Bot" then "the PR author is a bot"
+            elif any(.labels[]; .name == "dependencies") then "the PR has the dependencies label"
+            elif (.head.repo.full_name // "") != $repo then "the PR comes from a fork"
+            else "" end' <<<"$pr")
+          if [ -n "$refusal" ]; then
+            echo "::notice::Review skipped: $refusal."
+            exit 0
+          fi
+          {
+            echo "pr_number=$PR_NUMBER"
+            echo "head_sha=$(jq -r '.head.sha' <<<"$pr")"
+          } >> "$GITHUB_OUTPUT"
+
+  review:
+    name: Full Review (comment)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [resolve]
+    if: needs.resolve.outputs.head_sha != ''
+    outputs:
+      pr_number: ${{ needs.resolve.outputs.pr_number }}
+      head_sha: ${{ needs.resolve.outputs.head_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Fetch PR diff
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ needs.resolve.outputs.pr_number }}
+        run: >-
+          gh api -H "Accept: application/vnd.github.diff"
+          "repos/$GH_REPO/pulls/$PR_NUMBER" > /tmp/pr.diff
+      - uses: anthropics/claude-code-action@55f40d5a5f8e26ab89392273c9ba4aa91db07a19 # v1.0.295
+        continue-on-error: true
+        env:
+          PR_NUMBER: ${{ needs.resolve.outputs.pr_number }}
+          PR_HEAD_SHA: ${{ needs.resolve.outputs.head_sha }}
+          GH_REPO: ${{ github.repository }}
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          allowed_bots: github-actions
+          prompt: |
+            Review this pull request and produce two output files. Do NOT post
+            anything to GitHub yourself — a later CI step publishes what you
+            write. Your only job is to write the files.
+
+            Scope strictly to the diff. Read the changed set in
+            /tmp/pr.diff. The working tree holds the default branch, not the
+            PR, so use it only for context on code the diff touches.
+            Do NOT read files outside the changed set unless flagging a
+            specific, concrete concern. Skip style nits; focus on correctness,
+            security, and blast radius.
+
+            ## Output 1 — /tmp/summary-block.md (REQUIRED, always write it)
+
+            A sticky summary of the whole PR as it stands now. Write ONLY the
+            callout body — no HTML comment markers, the publish step adds them.
+            Exact shape:
+
+              > [!NOTE]
+              >
+              > **{Low|Medium|High} Risk**
+              >
+              > {One sentence: what the change affects and why this risk level
+              > is appropriate.}
+              >
+              > **Overview**
+              >
+              > {2-3 sentences on what the PR does at the highest level — the
+              > shape of the change, not a file list.}
+              >
+              > {Optional second paragraph: the most notable behavioral or
+              > structural detail — a rename, a new default, a migration.}
+
+            Tone: calm, specific, prose-first. No emojis, no bullet lists, no
+            "Test plan", under ~150 words. Risk level: Low for isolated,
+            reversible changes; Medium for shared infra/CLI/workflows or
+            changes to defaults; High for security, data-loss, or cross-cutting
+            changes. Write this file even when the PR is clean (say it's clean).
+
+            ## Output 2 — /tmp/review-comments.json (optional)
+
+            Inline, line-anchored findings as a JSON array. Omit the file, or
+            write `[]`, if there are no line-anchored findings. Each element:
+
+              {
+                "path": "relative/path.ext",
+                "line": 42,
+                "side": "RIGHT",
+                "body": "**{title}**\n\n_{Low|Medium|High} Severity_ · `path:line`\n\n{1-3 sentences on what's wrong and the concrete consequence}"
+              }
+
+            `line` must be a line present in the PR's current diff or GitHub
+            rejects the comment. For a multi-line span add `"start_line"` and
+            `"start_side": "RIGHT"`. Title: 4-10 words, imperative or
+            declarative, no trailing punctuation. Prefer a few high-signal
+            findings over many nits; if a finding can't be line-anchored, fold
+            it into the summary instead.
+
+            Write the two files and stop. Do not run `gh`, do not post, do not
+            edit the PR.
+          claude_args: |
+            --model claude-sonnet-5-5
+            --max-turns 80
+            --allowedTools "Read,Grep,Glob,Write"
+            --disallowedTools WebSearch,WebFetch
+      - name: Upload review output
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-output
+          path: |
+            /tmp/summary-block.md
+            /tmp/review-comments.json
+          if-no-files-found: ignore
+          retention-days: 1
+
+  publish:
+    name: Publish Review
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [review]
+    if: "!cancelled() && needs.review.outputs.head_sha != ''"
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: review-output
+          path: /tmp
+      - name: Reject output containing credentials
+        run: bash .github/scripts/scrub-review.sh
+      - name: Publish review
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ needs.review.outputs.pr_number }}
+          PR_HEAD_SHA: ${{ needs.review.outputs.head_sha }}
+        run: bash .github/scripts/publish-review.sh
