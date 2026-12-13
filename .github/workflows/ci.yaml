@@ -105,6 +105,7 @@ jobs:
           uv export --frozen --no-emit-project --no-emit-package pylutron-caseta -o "$RUNNER_TEMP/requirements.txt"
           # orjson has no fixed release for these four advisories; each one blocks again once a fix exists.
           uv run --no-sync pip-audit --strict --disable-pip -r "$RUNNER_TEMP/requirements.txt" --format json > "$RUNNER_TEMP/audit.json" || true
+          jq -e '.dependencies | length > 0' "$RUNNER_TEMP/audit.json" > /dev/null
           jq '[.dependencies[].vulns[] | select((.fix_versions | length) > 0 or (.id | IN("PYSEC-2026-4403", "PYSEC-2026-4404", "PYSEC-2026-4405", "PYSEC-2026-4406") | not))] | if length > 0 then ., error("blocking vulnerabilities") else empty end' "$RUNNER_TEMP/audit.json"
 
   dockerfile-lint:
