@@ -1,0 +1,9 @@
+# Advisories that pip-audit skips while they have no fixed release.
+# Each ID blocks again once the advisory lists a fix version.
+# Remove an ID after the locked package moves past it.
+
+# orjson 3.13.0 (latest release), pulled in by pylutron-caseta
+PYSEC-2026-4403
+PYSEC-2026-4404
+PYSEC-2026-4405
+PYSEC-2026-4406

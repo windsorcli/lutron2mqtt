@@ -103,7 +103,10 @@ jobs:
         run: |
           # pip-audit cannot audit the commit-pinned pylutron-caseta; the review of each commit covers it.
           uv export --frozen --no-emit-project --no-emit-package pylutron-caseta -o "$RUNNER_TEMP/requirements.txt"
-          uv run --no-sync pip-audit --strict --disable-pip -r "$RUNNER_TEMP/requirements.txt"
+          # .github/audit-ignore.txt lists unfixed advisories; each blocks again once a fix exists.
+          uv run --no-sync pip-audit --strict --disable-pip -r "$RUNNER_TEMP/requirements.txt" --format json > "$RUNNER_TEMP/audit.json" || true
+          jq -e '.dependencies | length > 0' "$RUNNER_TEMP/audit.json" > /dev/null
+          jq --rawfile ignore .github/audit-ignore.txt '($ignore | split("\n") | map(select(length > 0 and (startswith("#") | not)))) as $ids | [.dependencies[].vulns[] | select((.fix_versions | length) > 0 or (.id | IN($ids[]) | not))] | if length > 0 then ., error("blocking vulnerabilities") else empty end' "$RUNNER_TEMP/audit.json"
 
   dockerfile-lint:
     name: Dockerfile Lint
