@@ -32,14 +32,23 @@ def info_payload(version: str, leap_version: str | None, hub_connected: bool) ->
 def devices_payload(devices: tuple[Device, ...]) -> str:
     """Return the JSON of `<base>/bridge/devices`, with every device type."""
     return _dump(
-        [{"id": d.id, "type": d.type.value, "name": d.name, "area": d.area} for d in devices]
+        [
+            {
+                "id": d.id,
+                "type": d.type.value,
+                "name": d.full_name,
+                "hub_name": d.name,
+                "area": d.area,
+            }
+            for d in devices
+        ]
     )
 
 
 def _device_info(device: Device) -> dict[str, object]:
     info: dict[str, object] = {
         "identifiers": [f"{ORIGIN_NAME}_{device.serial}"],
-        "name": device.name,
+        "name": device.full_name,
         "manufacturer": "Lutron",
     }
     if device.area:

@@ -36,7 +36,7 @@ class Device:
     `id` is the LEAP device ID, as text. `serial` is the serial number of the device, and
     it stays the same when the user pairs the device again. `area` is None when the hub
     gives no area. `buttons` holds the button numbers of a Pico and is empty for any
-    other type.
+    other type. `name` is the name from the hub.
     """
 
     id: str
@@ -45,6 +45,11 @@ class Device:
     type: DeviceType
     area: str | None = None
     buttons: tuple[int, ...] = ()
+
+    @property
+    def full_name(self) -> str:
+        """Return `<area> <name>`, or `name` when the device has no area."""
+        return f"{self.area} {self.name}" if self.area else self.name
 
 
 @dataclass(frozen=True)

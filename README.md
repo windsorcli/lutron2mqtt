@@ -127,7 +127,7 @@ log_level: info
 | --- | --- | --- |
 | `<base>/bridge/state` | yes | `online` or `offline`. The broker sets `offline` when the bridge is lost. |
 | `<base>/bridge/info` | yes | The bridge version, the LEAP version, and the hub connection state, as JSON. |
-| `<base>/bridge/devices` | yes | A JSON list of all devices, with the ID, type, name, and area of each. |
+| `<base>/bridge/devices` | yes | A JSON list of all devices, with the ID, type, name, hub name, and area of each. `name` is `<area> <hub name>`, for example `Loft Pico`, or the hub name when the device has no area. |
 | `<base>/hub/availability` | yes | `online` while the bridge has a LEAP session. Else `offline`. |
 | `<base>/<id>/power/state` | yes | `ON` or `OFF`, for a switch or a dimmer. |
 | `<base>/<id>/power/set` | no | Send `ON` or `OFF`. |
@@ -141,7 +141,7 @@ The bridge ignores a `set` message that is retained, has an unknown device or ke
 
 ## Home Assistant
 
-Set `homeassistant.enabled: true` to publish discovery messages. The bridge makes one device for each Lutron device, with these entities:
+Set `homeassistant.enabled: true` to publish discovery messages. The bridge makes one device for each Lutron device. The device has the same `name` as in `<base>/bridge/devices`. Its entities are:
 
 - A switch is a `switch` entity.
 - A dimmer is a `light` entity with brightness from 0 to 100.

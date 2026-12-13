@@ -28,7 +28,7 @@ def test_switch_is_one_switch_entity() -> None:
     ]
     assert doc["device"] == {
         "identifiers": ["lutron2mqtt_SN2"],
-        "name": "Porch",
+        "name": "Outside Porch",
         "manufacturer": "Lutron",
         "suggested_area": "Outside",
     }
@@ -69,7 +69,25 @@ def test_removals_are_empty_messages_on_the_same_topics() -> None:
 def test_devices_payload_lists_every_type() -> None:
     doc = json.loads(discovery.devices_payload((SWITCH, FAN)))
     assert [d["type"] for d in doc] == ["switch", "fan"]
-    assert doc[0] == {"id": "2", "type": "switch", "name": "Porch", "area": "Outside"}
+    assert doc[0] == {
+        "id": "2",
+        "type": "switch",
+        "name": "Outside Porch",
+        "hub_name": "Porch",
+        "area": "Outside",
+    }
+
+
+def test_devices_payload_keeps_the_hub_name_without_an_area() -> None:
+    [doc] = json.loads(discovery.devices_payload((PICO,)))
+    assert doc["name"] == "Remote"
+    assert doc["hub_name"] == "Remote"
+    assert doc["area"] is None
+
+
+def test_discovery_device_name_has_no_area_prefix_without_an_area() -> None:
+    [msg, _] = discovery.device_messages(T, "1", PICO)
+    assert body(msg)["device"]["name"] == "Remote"  # type: ignore[index]
 
 
 def test_session_messages_cover_all_devices() -> None:
