@@ -43,6 +43,16 @@
       "enabled": false
     },
     {
+      "description": "Hold requires-python on 3.13 to match the distroless runtime",
+      "matchManagers": [
+        "pep621"
+      ],
+      "matchPackageNames": [
+        "python"
+      ],
+      "enabled": false
+    },
+    {
       "description": "Review the upstream diff before any pylutron-caseta update",
       "matchPackageNames": [
         "pylutron-caseta"
