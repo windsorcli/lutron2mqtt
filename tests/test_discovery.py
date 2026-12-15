@@ -9,6 +9,14 @@ SWITCH = Device("2", "SN2", "Porch", DeviceType.SWITCH, "Outside")
 DIMMER = Device("3", "SN3", "Lamp", DeviceType.DIMMER, "Den")
 PICO = Device("4", "SN4", "Remote", DeviceType.PICO, None, (2, 3))
 FAN = Device("5", "SN5", "Fan", DeviceType.FAN)
+POWER_EXPOSE = {
+    "type": "binary",
+    "name": "state",
+    "property": "power",
+    "value_on": "ON",
+    "value_off": "OFF",
+    "access": 7,
+}
 
 
 def body(message: discovery.Message) -> dict[str, object]:
@@ -75,7 +83,33 @@ def test_devices_payload_lists_every_type() -> None:
         "name": "Outside Porch",
         "hub_name": "Porch",
         "area": "Outside",
+        "exposes": [{"type": "switch", "features": [POWER_EXPOSE]}],
     }
+
+
+def test_devices_payload_exposes_a_light_for_a_dimmer() -> None:
+    [doc] = json.loads(discovery.devices_payload((DIMMER,)))
+    assert doc["exposes"] == [
+        {
+            "type": "light",
+            "features": [
+                POWER_EXPOSE,
+                {
+                    "type": "numeric",
+                    "name": "brightness",
+                    "property": "brightness",
+                    "value_min": 0,
+                    "value_max": 100,
+                    "access": 7,
+                },
+            ],
+        }
+    ]
+
+
+def test_devices_payload_has_empty_exposes_for_other_types() -> None:
+    docs = json.loads(discovery.devices_payload((PICO, FAN)))
+    assert [d["exposes"] for d in docs] == [[], []]
 
 
 def test_devices_payload_keeps_the_hub_name_without_an_area() -> None:

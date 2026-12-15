@@ -39,10 +39,36 @@ def devices_payload(devices: tuple[Device, ...]) -> str:
                 "name": d.full_name,
                 "hub_name": d.name,
                 "area": d.area,
+                "exposes": _exposes(d),
             }
             for d in devices
         ]
     )
+
+
+def _exposes(device: Device) -> list[dict[str, object]]:
+    """Return the settings of a device, as a subset of the Zigbee2MQTT exposes format."""
+    state: dict[str, object] = {
+        "type": "binary",
+        "name": "state",
+        "property": "power",
+        "value_on": "ON",
+        "value_off": "OFF",
+        "access": 7,
+    }
+    if device.type is DeviceType.SWITCH:
+        return [{"type": "switch", "features": [state]}]
+    if device.type is DeviceType.DIMMER:
+        brightness: dict[str, object] = {
+            "type": "numeric",
+            "name": "brightness",
+            "property": "brightness",
+            "value_min": 0,
+            "value_max": 100,
+            "access": 7,
+        }
+        return [{"type": "light", "features": [state, brightness]}]
+    return []
 
 
 def _device_info(device: Device) -> dict[str, object]:
