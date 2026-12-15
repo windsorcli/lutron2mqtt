@@ -127,7 +127,7 @@ log_level: info
 | --- | --- | --- |
 | `<base>/bridge/state` | yes | `online` or `offline`. The broker sets `offline` when the bridge is lost. |
 | `<base>/bridge/info` | yes | The bridge version, the LEAP version, and the hub connection state, as JSON. |
-| `<base>/bridge/devices` | yes | A JSON list of all devices, with the ID, type, name, hub name, and area of each. `name` is `<area> <hub name>`, for example `Loft Pico`, or the hub name when the device has no area. |
+| `<base>/bridge/devices` | yes | A JSON list of all devices, with the ID, type, name, hub name, area, and `exposes` of each. `name` is `<area> <hub name>`, for example `Loft Pico`, or the hub name when the device has no area. `exposes` lists the settings of the device in a subset of the Zigbee2MQTT `exposes` format. A dimmer has one `light` expose with a `state` feature on property `power` (`ON` or `OFF`) and a `brightness` feature on property `brightness` (0 to 100). A switch has one `switch` expose with the `state` feature. Each feature has `access` 7. Any other device has an empty list. |
 | `<base>/hub/availability` | yes | `online` while the bridge has a LEAP session. Else `offline`. |
 | `<base>/<id>/power/state` | yes | `ON` or `OFF`, for a switch or a dimmer. |
 | `<base>/<id>/power/set` | no | Send `ON` or `OFF`. |
